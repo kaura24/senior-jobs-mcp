@@ -17,3 +17,5 @@ credentials/
 .DS_Store
 .wrangler/
 
+.vercel
+.env*
