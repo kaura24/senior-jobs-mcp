@@ -14,7 +14,7 @@ test('production enables scheduled maintenance at 06:00 KST', () => {
   assert.equal(config.functions['api/refresh-worker.js'].experimentalTriggers[0].topic, 'senior-jobs-refresh');
 });
 
-test('a direct request queues source collection and a Vercel cron request queues maintenance without a secret', async () => {
+test('a direct request and a Vercel cron request both queue source collection without a secret', async () => {
   const dispatched = [];
   const sandbox = { module: { exports: {} }, Date, console,
     process: { env: {} },
@@ -30,7 +30,7 @@ test('a direct request queues source collection and a Vercel cron request queues
   assert.equal(body.state, 'queued');
   await sandbox.module.exports({ method: 'GET', headers: { 'user-agent': 'vercel-cron/1.0' } }, response);
   assert.equal(response.statusCode, 202);
-  assert.deepEqual(dispatched, [{ day: '2026-11-13', sourceRefresh: true }, { day: '2026-11-13', sourceRefresh: false }]);
+  assert.deepEqual(dispatched, [{ day: '2026-11-13', sourceRefresh: true }, { day: '2026-11-13', sourceRefresh: true }]);
 });
 
 test('a pause detected after a fixture chunk blocks continuation and error checkpoint writes', async () => {

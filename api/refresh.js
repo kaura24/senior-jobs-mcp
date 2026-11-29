@@ -13,7 +13,10 @@ module.exports = async function handler(req, res) {
   if (!configured()) return send(503, { errorCode: 'SERVER_CONFIGURATION_REQUIRED' });
   const day = kstDay(new Date());
   if (req.method === 'POST' && req.headers['x-refresh-run-day'] !== day) return send(409, { errorCode: 'STALE_CONTINUATION' });
-  const sourceRefresh = req.headers['user-agent'] !== 'vercel-cron/1.0';
+  // The daily Vercel cron also collects from the official source, so new
+  // postings arrive without a manual trigger. The collector is paginated
+  // and resumable; a completed run for the same KST day is not repeated.
+  const sourceRefresh = true;
   const started = Date.now();
   try {
     await enqueue(day, undefined, sourceRefresh);
