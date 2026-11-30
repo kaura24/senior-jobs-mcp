@@ -12,7 +12,7 @@ async function runScheduledChunk(options) {
   const plan = current.value.runPlan;
   // Scheduled deliveries can resume a source refresh explicitly started today.
   if (plan?.kind === 'official_public' && plan.phase !== 'done' && plan.runDayKst === day) {
-    return runPublicChunk(options);
+    return runPublicChunk({ ...options, initialRead: { current, control } });
   }
   if (Date.parse(control?.value.leaseUntil || '') > now().getTime()) return { state: 'already_running', continue: false };
   if (current.value.localMaintenance?.dayKst === day) {

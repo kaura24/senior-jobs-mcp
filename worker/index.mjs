@@ -27,7 +27,10 @@ export function createBridge(keys = remoteKeys) {
     if (request.headers.get('content-type')?.split(';')[0] !== 'application/json') return reply(415, { errorCode: 'INVALID_CONTENT_TYPE' });
     try {
       const query = operation(await readBody(request));
-      const result = await env.DB.prepare(query.sql).bind(...query.parameters).all();
+      const prepare = ({ sql, parameters }) => env.DB.prepare(sql).bind(...parameters);
+      const results = query.statements ? await env.DB.batch(query.statements.map(prepare)) : [await prepare(query).all()];
+      if (results.some(result => result.success !== true)) throw new Error('D1_QUERY_FAILED');
+      const result = results.at(-1);
       if (result.success !== true || !Array.isArray(result.results)) throw new Error('D1_QUERY_FAILED');
       return reply(200, { rows: result.results });
     } catch (cause) {

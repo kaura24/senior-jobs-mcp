@@ -4,10 +4,10 @@ const origin = 'https://www.seniorro.or.kr';
 class PublicSourceError extends Error {
   constructor(code) { super(code); this.code = code; }
 }
-async function post(path, body) {
+async function post(path, body, timeoutMs = 30000) {
   try {
     const response = await fetch(origin + path, { method: 'POST', redirect: 'error', cache: 'no-store',
-      headers: { 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });
+      headers: { 'content-type': 'application/json; charset=utf-8' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
     if (!response.ok) throw new PublicSourceError(`PUBLIC_SOURCE_HTTP_${response.status}`);
     return await response.json();
   } catch (cause) {
@@ -30,10 +30,10 @@ async function discoverRegions() {
   }
   return { regions: [...regions.values()], excluded };
 }
-async function fetchRegionPage(region, page) {
+async function fetchRegionPage(region, page, { timeoutMs = 30000 } = {}) {
   const request = { sst01: region.province, sst02: region.district, projTypeList: ['A', 'C', 'B', 'E'],
     orderType: 'i', currentPageNo: page, pageSize: 30 };
-  const data = await post('/noin/searchJobList.do', request);
+  const data = await post('/noin/searchJobList.do', request, timeoutMs);
   if (!Number.isInteger(data.totalCnt) || data.totalCnt < 0 || (data.list !== null && !Array.isArray(data.list))) {
     throw new PublicSourceError('INVALID_PUBLIC_PAGE');
   }

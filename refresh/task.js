@@ -22,7 +22,7 @@ async function executeChunk(day, { storeFactory = productionStore, chunk = runSc
     phase = 'chunk';
     const source = sourceFactory();
     const result = await chunk({ store, source, sourceRefresh,
-      schedulerEnabled: true, budgetMs: 20000, onEvent: log });
+      schedulerEnabled: true, budgetMs: 20000, maxPages: 5, onEvent: log });
     log({ event: 'refresh_chunk', state: result.state, errorCode: result.errorCode || null,
       confirmedIds: result.progress?.confirmedIds, targetIds: result.progress?.targetIds, elapsedMs: Date.now() - started });
     if (!result.continue) {
@@ -33,7 +33,7 @@ async function executeChunk(day, { storeFactory = productionStore, chunk = runSc
     phase = 'continuation';
     if (isPaused()) return pausedResult();
     const continuationStarted = Date.now();
-    await dispatch(kstDay(new Date()), result.progress);
+    await dispatch(kstDay(new Date()), result.progress, sourceRefresh || result.progress?.phase === 'collection');
     log({ event: 'refresh_continuation', delivery: 'private_queue', state: 'queued',
       elapsedMs: Date.now() - continuationStarted, completionVerified: false });
     return result;

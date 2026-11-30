@@ -1,8 +1,8 @@
 'use strict';
 
-const { respond, error } = require('../lib/protocol');
+const { respond, error, needsDataset } = require('../lib/protocol');
 const { withDataset, bundled } = require('../lib/job-context');
-const { productionStore, loadDataset } = require('../lib/runtime-store');
+const { productionDataset } = require('../lib/runtime-store');
 const maximumBodyBytes = 65536;
 
 async function readBody(req) {
@@ -45,8 +45,8 @@ module.exports = async function handler(req, res) {
   try { message = await readBody(req); }
   catch (cause) { return send(cause.message === 'Request body too large' ? 413 : 400, error(null, -32700, 'Invalid JSON request')); }
   let dataset = bundled;
-  if (message.method === 'tools/call') {
-    try { dataset = await loadDataset(await productionStore()); }
+  if (needsDataset(message)) {
+    try { dataset = await productionDataset(); }
     catch (cause) {
       const code = ['SERVER_CONFIGURATION_REQUIRED', 'D1_DATA_NOT_COLLECTED'].includes(cause.code) ? cause.code : 'STORAGE_UNAVAILABLE';
       return send(200, { jsonrpc: '2.0', id: message.id ?? null, result: { isError: true,

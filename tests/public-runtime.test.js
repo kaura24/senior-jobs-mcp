@@ -42,7 +42,7 @@ async function drain(store, upstream) {
 function handler(store) {
   const sandbox = { module: { exports: {} }, Buffer, URL, console, process: { env: {} },
     require: name => {
-      if (name === '../lib/runtime-store') return { productionStore: async () => store, loadDataset };
+      if (name === '../lib/runtime-store') return { productionDataset: () => loadDataset(store) };
       if (name === '../lib/protocol') {
         const protocol = require('../lib/protocol');
         return { ...protocol, respond: message => protocol.respond(message, now()) };
@@ -179,4 +179,20 @@ test('all production entry points and build checks have no dependency on the leg
   }
   for (const entry of ['../api/mcp', '../api/refresh', '../api/refresh-worker',
     '../scripts/verify-live-source', '../scripts/verify-server-configuration']) inspect(require.resolve(entry));
+});
+
+test('revision-checked MCP cache shares concurrent loads and never masks control failure or a new revision', async t => {
+  const { store } = setup(t), { createDatasetLoader } = require('../lib/runtime-store');
+  await drain(store, source([[raw('1')]]));
+  const readCurrent = store.readCurrent;
+  let reads = 0, clock = 0;
+  store.readCurrent = async () => { reads++; return readCurrent(); };
+  const load = createDatasetLoader(async () => store, { clock: () => clock, maxAgeMs: 5 });
+  await Promise.all([load(), load(), load()]); assert.equal(reads, 1);
+  clock += 6; await load(); assert.equal(reads, 2);
+  const control = await store.readControl();
+  await store.writeControl({ ...control.value, state: 'running' }, control.etag);
+  await load(); await load(); assert.equal(reads, 4);
+  store.readControl = async () => { throw new Error('fixture failure'); };
+  await assert.rejects(load(), /fixture failure/);
 });

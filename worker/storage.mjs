@@ -27,6 +27,25 @@ export function operation(body) {
     return { sql: p[0] === 'control' ? `SELECT revision,payload,NULL AS jobs_json,NULL AS details_json
       FROM storage_documents WHERE name=?` : queries.readSql, parameters: p };
   }
+  if (body.operation === 'publishDelta') {
+    if (p.length !== 4 || !uuid(p[0]) || !uuid(p[2]) || p[0] === p[2]) invalid();
+    const payload = json(p[1]), changes = json(p[3]);
+    if (payload?.schemaVersion !== 1 || !/^[a-f0-9]{64}$/.test(payload.sha256 || '')
+      || !payload.refreshState || !payload.snapshot?.metadata || !Array.isArray(payload.snapshot.jobs)
+      || payload.snapshot.jobs.length || !payload.snapshot.detailSummaries
+      || Object.values(payload.snapshot.detailSummaries).some(value => value !== null)
+      || !Array.isArray(changes) || changes.length > 150) invalid();
+    const ids = new Set(), ordinals = new Set();
+    for (const item of changes) {
+      if (!/^SR_[ACBE]_[A-Za-z0-9_-]{1,40}_[A-Za-z0-9_-]{1,40}$/.test(item?.id || '')
+        || item.row?.jobId !== item.id || item.row?.deadline?.trim?.() !== '접수중'
+        || !Number.isSafeInteger(item.ordinal) || item.ordinal < 0 || ids.has(item.id) || ordinals.has(item.ordinal)) invalid();
+      ids.add(item.id); ordinals.add(item.ordinal);
+    }
+    const statements = changes.length ? [{ sql: queries.deltaRowsSql, parameters: [p[3], p[2]] }] : [];
+    statements.push({ sql: queries.deltaMetadataSql, parameters: p.slice(0, 3) });
+    return { statements };
+  }
   if (body.operation === 'writeDocument') {
     if (p.length !== 9 || !nameValid(p[0]) || !uuid(p[1]) || !(p[5] === null || uuid(p[5]))
       || p[6] !== p[0] || p[7] !== p[5] || p[8] !== p[5]) invalid();
@@ -36,7 +55,10 @@ export function operation(body) {
       const details = json(p[4]);
       payload.snapshot.detailSummaries = Object.fromEntries(Object.keys(payload.snapshot.detailSummaries).map(id => [id, details[id]]));
       try { validateEnvelope(payload); } catch { invalid(); }
-    } else if (!payload || typeof payload !== 'object' || Array.isArray(payload) || p[3] !== null || p[4] !== null) invalid();
+    } else {
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload) || p[3] !== null || p[4] !== null) invalid();
+      return { sql: queries.writeSql, parameters: p };
+    }
     return { sql: guardedWrite, parameters: [...p.slice(0, 8), p[0], p[3], p[4], p[8]] };
   }
   if (body.operation === 'archiveEvidence') {

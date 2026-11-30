@@ -90,3 +90,14 @@ test('a repeated source page is retried at the durable cursor with the same boun
   assert.deepEqual(retry({ code: 'REPEATED_PAGE' }, { deliveryCount: 5 }, () => false), { acknowledge: true });
 });
 
+
+test('official source continuation preserves explicit collection mode and requests bounded page batches', async () => {
+  const dispatched = [];
+  await executeChunk(day(), { sourceRefresh: true, isPaused: () => false,
+    storeFactory: async () => ({}), sourceFactory: () => ({}),
+    chunk: async ({ sourceRefresh, maxPages }) => {
+      assert.equal(sourceRefresh, true); assert.equal(maxPages, 5);
+      return { state: 'in_progress_partial', continue: true, progress: { sourceCalls: 5, phase: 'collection' } };
+    }, dispatch: async (...args) => dispatched.push(args), log: () => {} });
+  assert.deepEqual(dispatched, [[day(), { sourceCalls: 5, phase: 'collection' }, true]]);
+});
