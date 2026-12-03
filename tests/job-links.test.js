@@ -43,9 +43,11 @@ test('the screenshot-described delivery posting retains status and missing-detai
   assert.equal(row.detailLink.tool.arguments.id,row.id);
   const detail=jobs.getDetails({id:row.id},now);
   assert.equal(detail.contact.state,'not_collected');assert.equal(detail.cachedDetailSummary,null);
-  assert.equal(detail.additionalInvestigationOffer.text,'급여·근무시간·지원조건을 더 찾아드릴까요?');
+  assert.equal(detail.nextAction, 'investigate_missing_details');
+  assert.equal(detail.contact.required, true);
   assert.equal(detail.additionalInvestigationOffer.executionOwner,'calling_client');
-  assert.equal(detail.additionalInvestigationOffer.requiresUserAcceptance,true);
+  assert.equal(detail.additionalInvestigationOffer.requiresUserAcceptance,false);
+  assert.equal(detail.additionalInvestigationOffer.requiresUserAcceptanceOutsideRequestedScope,true);
   assert.equal(detail.additionalInvestigationOffer.automaticallyStarted,false);
 });
 

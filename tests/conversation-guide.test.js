@@ -69,7 +69,8 @@ test('a district action reuses its displayed count over aliased spellings withou
   assert.equal(exact.appliedFilters[1].operator, 'exact_observed_province_and_district');
   const detail = call('get_job_details', exact.conversationGuide.examples[0].detailLink.tool.arguments);
   assert.equal(detail.structuredContent.job.id, exact.conversationGuide.examples[0].id);
-  assert.match(detail.content[1].text, /급여·근무시간·지원조건/);
+  assert.match(detail.content[1].text, /모집 연락처: 담당 번호 미확인/);
+  assert.match(detail.content[1].text, /1544-3388/);
   assert.match(detail.content[1].text, /공식 공고/);
 });
 test('vague and no-result requests ask only unanswered or relevant questions and never fetch a source', t => {
