@@ -1,0 +1,77 @@
+# Builder MCP review candidate
+
+The container defaults to `MODE=official`. Supply the decoded public data portal key as the Builder server secret `SENIOR_JOBS_API_KEY`. Official mode uses bounded read-only HTTPS requests to the Korean public data portal with redirects disabled. It does not use a container snapshot, cache or local scheduler. A fresh MCP connection can query the source independently. The earlier fixture mode and its local commands remain available with `MODE=fixture`.
+
+The public API covers company-registered senior job listings. This is partial coverage. The API catalog URL is identified separately from a posting URL. The API schema does not document an original posting URL or structured salary/work-hours fields. They remain missing. The description is returned as source text. There is no verified alternative source mapping for those fields in this archive.
+
+From the archive root run `docker build -t senior-jobs-builder builder/internal-mcp`. Set the secret in the shell and start with `docker run --rm -p 127.0.0.1:8000:8000 -e SENIOR_JOBS_API_KEY senior-jobs-builder`. In Builder use the Dockerfile directory as the build context, port 8000, and MCP path /mcp. Keep verification traffic within the approved team environment. Real API credentials, Builder egress, the actual container image, vulnerability scanning and Builder UI verification must be checked in that environment.
+
+Below is the original local fixture documentation.
+
+# Local fixture-only auto-refresh candidate
+
+**Not a deployed integration. No official live source, platform-team storage, platform scheduling, egress authorization or zero-cost assurance is verified.** This directory is an isolated, dependency-free Node candidate. Nothing outside it is changed. No actual credential is needed or consumed. A `fixtureOnly` marker is a contract flag, not independently verified provenance.
+
+## Data flow and boundaries
+
+`injected complete fixture -> one-shot writer / local scheduler -> atomic filesystem snapshot -> separate read-only HTTP MCP process :8000`
+
+- Fixture is synthetic, intentionally contains no original posting URL or recruiter number. Never treat its listed 접수중 status as verified current recruitment.
+- Reader imports only read-store, schema, service and the vendored detail contract. It does not import the writer, scheduler or source. Query handling makes no upstream requests and does not write snapshots, logs, caches or refresh state.
+- Filesystem persistence is local only. Deployment durability and shared-volume semantics are not proven. In a container mount the SAME snapshot volume read-write for writer and read-only for reader. Reader never silently falls back to the repository's real bundled dataset.
+- Writer defaults to fixture. Every non-fixture mode fails before source invocation. There is NO approved authenticated official adapter. `SENIOR_JOBS_API_KEY` is never accessed by runtime code. Future access may be implemented only inside a separately approved, explicitly authenticated official adapter path, not at module import, query handling or fixture initialization. No endpoint/auth scheme is guessed.
+- Separate approvals still required: official endpoint/schema and authentication; storage ownership/persistence; scheduler service/permissions; network/egress; request quotas, hosting/storage/scheduling/all-cost checks. Environment flags cannot bypass these gates in this candidate.
+
+## Run locally (Node 22+, tested with Node 26.5.0)
+
+From repository root:
+
+```sh
+node --test builder/internal-mcp/test/*.test.js
+node builder/internal-mcp/refresh-cli.js
+node builder/internal-mcp/server.js
+```
+
+The writer creates `builder/internal-mcp/state/snapshot.json`; the separate server reads it at `http://127.0.0.1:8000/mcp`. It can start before a snapshot exists, but tool calls fail closed with `SNAPSHOT_UNAVAILABLE`. Stop with SIGINT/SIGTERM. Restarting the reader reloads the durable file, not previous process memory.
+
+Optional independent scheduler process:
+
+```sh
+INTERVAL_MS=60000 node builder/internal-mcp/scheduler-cli.js
+```
+
+Scheduler runs immediately, then waits the interval **after** each settled run. SIGINT/SIGTERM waits for the active operation and cancels future scheduling. An injected source that never settles can prevent graceful stop: there is no preemptive cancellation. This loop is not evidence of a platform scheduler.
+
+Configuration: `MODE` (only `fixture` accepted), `SNAPSHOT_PATH`, writer-only `FIXTURE_PATH`, scheduler-only `INTERVAL_MS` (integer >=10), reader binds to fixed `0.0.0.0:8000` and ignores `PORT`/`HOST`. No dotenv or dependency installation. No secrets printed. Source exceptions become generic errors without payloads.
+
+## Fixture / persistence contract
+
+See `fixtures/jobs.json`. A source must return `{fixtureOnly:true, complete:true, expectedCount, snapshot}`. Count must exactly match jobs. Empty complete fixtures are accepted. Missing pages, partial batches, malformed fields, orphan details and duplicate IDs (including identical duplicates) are rejected, never merged into the current snapshot. The assertion of completeness is only as trustworthy as the injected fixture source; this does not validate any remote paging protocol.
+
+Canonical sorted-object JSON plus SHA-256 enables changed-only writes. Array ordering and observation timestamps are significant: changing them is a new snapshot. Byte-identical logical objects with reordered keys are unchanged. No-op refresh does not rewrite snapshot or mtime (a transient exclusive lock is still used). Snapshot limits: 10,000 jobs, 8 MiB canonical payload, depth 16, per-string bounds. Credential-shaped object keys are rejected, but arbitrary textual secrets are NOT generally detectable: inject only controlled synthetic fixtures.
+
+Writer holds an exclusive `.lock` while checking/publishing. One writer per volume; competing writers fail closed. Crash-left locks require operator review/removal while no writer is running. It writes a unique same-directory temp file mode 0600, fsyncs it, atomically renames, then fsyncs the directory. Invalid/partial source preserves existing bytes. Corrupt existing disk snapshots are not overwritten automatically. Post-rename directory fsync failure raises `SNAPSHOT_PUBLISHED_DURABILITY_UNCONFIRMED` with `published:true`: publication may already be visible but crash durability is unconfirmed; the CLI reports only generic failure. POSIX local filesystem semantics assumed; network filesystems and sudden power-loss behavior unverified. Temp files left by a process kill require operator cleanup.
+
+Reader validates checksum/schema every query. An already-running reader can retain its last good snapshot **in memory** if disk becomes corrupt; `storageState:last_known_good_memory` discloses this. A restarted reader with corrupt disk fails closed. There is no automatic disk-backup recovery or retention archive. SHA-256 detects accidental modification, not malicious modification by a writer with filesystem access. Mounting state read-only for reader is recommended enforcement beyond code separation.
+
+## MCP transport and tool compatibility
+
+Stateless Streamable HTTP JSON response transport, `POST /mcp`; no SSE stream, sessions, batching or resumability. GET/DELETE return 405. POST requires `Content-Type: application/json` and `Accept: application/json, text/event-stream`. Optional `MCP-Protocol-Version` must be `2025-06-18`. Initialize negotiates that version. Supported methods: initialize, notifications/initialized (202 empty), ping, tools/list, tools/call. Unknown notifications are rejected. JSON-RPC IDs must be bounded strings or safe integers; null is rejected. Body max 64 KiB; header/request/socket timeouts configured. Origins denied by default; in-process explicit allowlist available, no permissive CORS. Standalone and container host binding is fixed at 0.0.0.0; use an isolated local environment and publish containers to loopback only. No authentication is implemented: do not expose to an untrusted network.
+
+Canonical tool names and argument schemas retained: `describe_search_options`, `search_jobs`, `get_job_details`. Unknown arguments and invalid types/ranges rejected. Detail `requestedFields` must be distinct known fields. Results include MCP text and structuredContent, fixture/coverage/storage/observedAt fields and `liveNowVerified:false`.
+
+**Incomplete production compatibility:** this deliberately small fixture search does simple substring matching and paging, not the existing curation, Korean region normalization, current-date eligibility or distribution/conversation-guide engines. It lists stored rows, NOT verified currently recruiting jobs. employmentCode has no fixture evidence and yields no matches; anyRegion/anyWork are accepted schema flags but do not override supplied keyword/region. Empty results are only within the fixture. Do not replace production MCP with this service unchanged.
+
+`lib/detail-contract.js` is an unchanged copy of repository `lib/detail-contract.js` (v2.0.0) to retain the evidence, unknown/conflicting fields, mandatory recruiting contact, general-help distinction, fallback and client-investigation contract without importing real bundled jobs. Existing `api/mcp.js`, `lib/protocol.js` and `lib/jobs.js` were reviewed; requested root `lib/service.js` did not exist at the starting commit. Detail fixture observations remain synthetic even if the inherited contract labels their internal evidence state verified. No real official verification is implied.
+
+## Container (Dockerfile-directory context)
+
+```sh
+docker build -f builder/internal-mcp/Dockerfile -t senior-jobs-fixture builder/internal-mcp
+```
+
+Image runs as UID/GID 1000:1000, no npm install. Supply a mounted `/state` directory writable by node (uid 1000) for writer, and read-only for reader. Run writer command `node refresh-cli.js`, then the default reader command with `-p 127.0.0.1:8000:8000`. Container build/run has NOT been verified here because Docker is unavailable. Building fetches the base image unless cached; no image build or external request was made during local implementation.
+
+## Tests and limits of evidence
+
+`node:test` covers fixture refresh/restart read, idempotence and mtime, changed-only writes, malformed/partial/conflicting IDs preserving bytes, corrupt snapshot handling, checksums, writer lock, fail-closed production mode, isolated fake-secret non-leakage, detail evidence, actual loopback HTTP MCP/error handling, query no-write bytes/mtime/directory checks, periodic refresh/no-overlap/stop. Only loopback test requests; no live official calls. These are local contract tests, not proof of approved official access, production compatibility, power-loss durability, platform integration or total cost.

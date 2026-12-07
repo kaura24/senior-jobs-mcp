@@ -1,0 +1,1 @@
+{"fixtureOnly":true,"complete":true,"expectedCount":1,"snapshot":{"fixtureOnly":true,"metadata":{"observedAt":"2026-12-01T00:00:00.000Z","coverage":"synthetic_fixture_not_official"},"jobs":[{"jobId":"fixture-001","recrtTitle":"테스트 도서관 안내","orgName":"가상 기관","workPlcNm":"서울 테스트구","deadline":"접수중","businessYear":"2026","frDd":"20260101","toDd":"20261231"}],"detailSummaries":{}}}
