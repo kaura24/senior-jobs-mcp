@@ -5,6 +5,8 @@ const { SaxesParser } = require('saxes');
 const catalogUrl = 'https://www.data.go.kr/data/15015153/openapi.do';
 const endpoint = 'https://apis.data.go.kr/B552474/SenuriService/';
 const pageSize = 50;
+const searchTimeoutMs = 18_000;
+const detailTimeoutMs = 12_000;
 const maximumBytes = 512 * 1024;
 const sourceScope = '기업 등록 노인 구인정보';
 const statusNotice = '한국노인인력개발원의 기업 등록 노인 구인정보 범위입니다.';
@@ -77,7 +79,7 @@ function accepting(row, today) {
   return start && end && start <= today && today <= end && row.deadline === '접수중';
 }
 
-function createOfficialSource({ key, fetcher = fetch, clock = () => new Date() }) {
+function createOfficialSource({ key, fetcher = fetch, clock = () => new Date(), monotonic = () => performance.now() }) {
   if (!key?.trim()) throw new Error('OFFICIAL_API_KEY_REQUIRED');
 
   async function get(operation, parameters, signal) {
@@ -103,8 +105,9 @@ function createOfficialSource({ key, fetcher = fetch, clock = () => new Date() }
   };
 
   async function lookup(name, args) {
-    const signal = AbortSignal.timeout(12_000);
-    if (name === 'get_job_details') {
+    const isDetail = name === 'get_job_details';
+    const signal = AbortSignal.timeout(isDetail ? detailTimeoutMs : searchTimeoutMs);
+    if (isDetail) {
       if (!/^[A-Za-z0-9_-]{1,20}$/.test(args.id)) throw new Error('INVALID_OFFICIAL_JOB_ID');
       const { rows, observedAt } = await get('getJobInfo', { id: args.id }, signal);
       if (rows.length === 0) return { ...common, observedAt, id: args.id, found: false };
@@ -130,17 +133,26 @@ function createOfficialSource({ key, fetcher = fetch, clock = () => new Date() }
     const jobs = [];
     const seen = new Set();
     const limit = args.limit ?? 20;
+    const followUpDeadline = monotonic() + searchTimeoutMs - detailTimeoutMs;
     let totalCount;
     let observedAt;
+    let stoppedForTime = false;
     const today = new Date(clock().getTime() + 9 * 3600_000).toISOString().slice(0, 10);
     for (let page = 0; page < 4 && jobs.length < limit; page++) {
       const pageNo = Math.floor(cursor / pageSize) + 1;
       if (pageNo > 9999) throw new Error('OFFICIAL_OFFSET_OUT_OF_RANGE');
       const firstIndex = cursor % pageSize;
-      const data = await get('getJobList', {
-        pageNo, numOfRows: pageSize, search: args.anyWork ? undefined : args.keyword,
-        emplymShp: args.employmentCode, workPlcNm: args.anyRegion ? undefined : args.region,
-      }, signal);
+      let data;
+      try {
+        data = await get('getJobList', {
+          pageNo, numOfRows: pageSize, search: args.anyWork ? undefined : args.keyword,
+          emplymShp: args.employmentCode, workPlcNm: args.anyRegion ? undefined : args.region,
+        }, signal);
+      } catch (error) {
+        if (!observedAt || !signal.aborted) throw error;
+        stoppedForTime = true;
+        break;
+      }
       totalCount = data.totalCount;
       observedAt = data.observedAt;
       if (!Number.isSafeInteger(totalCount) ||
@@ -160,10 +172,18 @@ function createOfficialSource({ key, fetcher = fetch, clock = () => new Date() }
         if (jobs.length === limit) break;
       }
       if (cursor >= totalCount) break;
+      if (jobs.length < limit && monotonic() >= followUpDeadline) {
+        stoppedForTime = true;
+        break;
+      }
     }
     const pagination = {
       offset: args.offset ?? 0, nextOffset: cursor < totalCount ? cursor : null,
       sourceRows: totalCount, observedAt,
+      ...(stoppedForTime && {
+        searchIncomplete: true,
+        searchNotice: '공식 원천 응답 시간 제한으로 일부 페이지만 확인했습니다. 다음 조회는 nextOffset부터 이어집니다.',
+      }),
     };
     if (name === 'describe_search_options') {
       return {

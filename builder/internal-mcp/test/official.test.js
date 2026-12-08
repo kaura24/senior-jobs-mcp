@@ -74,3 +74,43 @@ test('malformed XML, service errors and detail ID mismatches fail closed', async
   });
   await assert.rejects(source('get_job_details', { id: 'RECR_1' }), /DETAIL_ID_MISMATCH/);
 });
+
+test('a slow valid search page returns observed jobs with an explicit continuation', async () => {
+  let elapsedMs = 0;
+  const pages = [];
+  const source = createOfficialSource({
+    key: 'test-key', clock, monotonic: () => elapsedMs,
+    fetcher: async (url, { signal }) => {
+      assert.equal(signal.aborted, false);
+      const page = Number(url.searchParams.get('pageNo'));
+      pages.push(page);
+      elapsedMs += 10_300;
+      const rows = Array.from({ length: page === 1 ? 50 : 1 }, (_, index) => {
+        const id = page === 1 ? index : 50;
+        return `<item><jobId>JOB_${id}</jobId><recrtTitle>공고</recrtTitle>` +
+          '<frDd>20261201</frDd><toDd>20261231</toDd><deadline>' +
+          (index === 0 ? '접수중' : '마감') + '</deadline></item>';
+      }).join('');
+      return new Response(envelope(`<items>${rows}</items><totalCount>51</totalCount>`));
+    },
+  });
+  const first = await source('search_jobs', { limit: 2 });
+  assert.deepEqual(pages, [1]);
+  assert.deepEqual(first.jobs.map(job => job.id), ['JOB_0']);
+  assert.equal(first.searchIncomplete, true);
+  assert.equal(first.nextOffset, 50);
+
+  const second = await source('search_jobs', { limit: 2, offset: first.nextOffset });
+  assert.deepEqual(pages, [1, 2]);
+  assert.deepEqual(second.jobs.map(job => job.id), ['JOB_50']);
+  assert.equal(second.nextOffset, null);
+  assert.equal(second.searchIncomplete, undefined);
+});
+
+test('an unavailable first search page cannot return an empty success', async () => {
+  const source = createOfficialSource({
+    key: 'test-key', clock,
+    fetcher: async () => new Response('', { status: 503 }),
+  });
+  await assert.rejects(source('search_jobs', {}), /OFFICIAL_HTTP_ERROR/);
+});

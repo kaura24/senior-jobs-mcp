@@ -38,6 +38,6 @@ function createServer({file,allowedOrigins=[],officialSource=null}){
  catch{return reply({isError:true,content:[{type:'text',text:officialSource?'OFFICIAL_SOURCE_UNAVAILABLE':'SNAPSHOT_UNAVAILABLE'}]});}
  }catch {if(!res.headersSent)send(500,rpcError(null,-32603,'Internal error'));else res.end();}
  });
- server.requestTimeout=10000;server.headersTimeout=10000;server.timeout=15000;server.maxHeadersCount=50;return server;
+ server.requestTimeout=10000;server.headersTimeout=10000;server.timeout=19500;server.maxHeadersCount=50;return server;
 }
 module.exports={createServer};
