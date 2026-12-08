@@ -20,6 +20,7 @@ test('fresh HTTP MCP sessions fetch current eligible results and same-ID detail 
       assert.equal(options.method, 'GET');
       if (url.pathname.endsWith('getJobList')) {
         assert.equal(url.searchParams.get('workPlcNm'), '강남구');
+        assert.equal(url.searchParams.get('numOfRows'), '10');
         const entries = ['RECR_1', 'RECR_2'].map((id, index) =>
           '<item><jobId>' + id + '</jobId><recrtTitle>공고 &amp; 확인</recrtTitle>' +
           '<frDd>20261201</frDd><toDd>20261231</toDd><deadline>' +
@@ -85,24 +86,24 @@ test('a slow valid search page returns observed jobs with an explicit continuati
       const page = Number(url.searchParams.get('pageNo'));
       pages.push(page);
       elapsedMs += 10_300;
-      const rows = Array.from({ length: page === 1 ? 50 : 1 }, (_, index) => {
-        const id = page === 1 ? index : 50;
+      const rows = Array.from({ length: page === 1 ? 10 : 1 }, (_, index) => {
+        const id = page === 1 ? index : 10;
         return `<item><jobId>JOB_${id}</jobId><recrtTitle>공고</recrtTitle>` +
           '<frDd>20261201</frDd><toDd>20261231</toDd><deadline>' +
           (index === 0 ? '접수중' : '마감') + '</deadline></item>';
       }).join('');
-      return new Response(envelope(`<items>${rows}</items><totalCount>51</totalCount>`));
+      return new Response(envelope(`<items>${rows}</items><totalCount>11</totalCount>`));
     },
   });
   const first = await source('search_jobs', { limit: 2 });
   assert.deepEqual(pages, [1]);
   assert.deepEqual(first.jobs.map(job => job.id), ['JOB_0']);
   assert.equal(first.searchIncomplete, true);
-  assert.equal(first.nextOffset, 50);
+  assert.equal(first.nextOffset, 10);
 
   const second = await source('search_jobs', { limit: 2, offset: first.nextOffset });
   assert.deepEqual(pages, [1, 2]);
-  assert.deepEqual(second.jobs.map(job => job.id), ['JOB_50']);
+  assert.deepEqual(second.jobs.map(job => job.id), ['JOB_10']);
   assert.equal(second.nextOffset, null);
   assert.equal(second.searchIncomplete, undefined);
 });
@@ -112,5 +113,25 @@ test('an unavailable first search page cannot return an empty success', async ()
     key: 'test-key', clock,
     fetcher: async () => new Response('', { status: 503 }),
   });
-  await assert.rejects(source('search_jobs', {}), /OFFICIAL_HTTP_ERROR/);
+  await assert.rejects(source('search_jobs', {}), error => {
+    assert.equal(error.message, 'OFFICIAL_HTTP_ERROR');
+    assert.deepEqual({ ...error.diagnostic, elapsedMs: 0 }, {
+      code: 'OFFICIAL_HTTP_ERROR', operation: 'getJobList', stage: 'status',
+      elapsedMs: 0, httpStatus: 503, page: 1, pageSize: 10,
+    });
+    return true;
+  });
+});
+
+test('a first-page transport error reports its stage without leaking the source key', async () => {
+  const source = createOfficialSource({
+    key: 'fake-key-never-returned', clock,
+    fetcher: async url => { throw new Error(url.href); },
+  });
+  await assert.rejects(source('search_jobs', { region: '포항시' }), error => {
+    assert.equal(error.diagnostic.stage, 'headers');
+    assert.equal(error.diagnostic.code, 'OFFICIAL_NETWORK_ERROR');
+    assert(!JSON.stringify(error).includes('fake-key-never-returned'));
+    return true;
+  });
 });

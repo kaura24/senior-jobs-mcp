@@ -7,6 +7,7 @@ const VERSION='2025-06-18';
 const rpcError=(id,code,message)=>({jsonrpc:'2.0',id:id??null,error:{code,message}});
 function createServer({file,allowedOrigins=[],officialSource=null}){
  const reader=officialSource?null:createReader(file);
+ const OfficialRequestError=officialSource?require('./official-source').OfficialRequestError:null;
  const availableTools=officialSource?tools.map(tool=>({...tool,
   description:'Read-only Korean public jobs API for company-registered senior job postings. Search dates/status and exact job IDs. Use nextOffset as returned. Missing official posting URLs, hours or salary must be disclosed. Never infer details from text.',
  })):tools;
@@ -35,7 +36,10 @@ function createServer({file,allowedOrigins=[],officialSource=null}){
  const tool=tools.find(t=>t.name===p.name);if(!tool)return invalid();const args=p.arguments??{};
  try{validateArgs(tool,args);}catch{return invalid();}
  try{const data=officialSource?await officialSource(p.name,args):await reader.read().then(({snapshot,state})=>service(p.name,args,snapshot,state));return reply({content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data,isError:false});}
- catch{return reply({isError:true,content:[{type:'text',text:officialSource?'OFFICIAL_SOURCE_UNAVAILABLE':'SNAPSHOT_UNAVAILABLE'}]});}
+ catch(error){
+ const content=[{type:'text',text:officialSource?'OFFICIAL_SOURCE_UNAVAILABLE':'SNAPSHOT_UNAVAILABLE'}];
+ if(OfficialRequestError&&error instanceof OfficialRequestError) content.push({type:'text',text:JSON.stringify(error.diagnostic)});
+ return reply({isError:true,content});}
  }catch {if(!res.headersSent)send(500,rpcError(null,-32603,'Internal error'));else res.end();}
  });
  server.requestTimeout=10000;server.headersTimeout=10000;server.timeout=19500;server.maxHeadersCount=50;return server;

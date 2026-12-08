@@ -4,12 +4,19 @@ const { SaxesParser } = require('saxes');
 
 const catalogUrl = 'https://www.data.go.kr/data/15015153/openapi.do';
 const endpoint = 'https://apis.data.go.kr/B552474/SenuriService/';
-const pageSize = 50;
+const pageSize = 10;
 const searchTimeoutMs = 18_000;
 const detailTimeoutMs = 12_000;
 const maximumBytes = 512 * 1024;
 const sourceScope = '기업 등록 노인 구인정보';
 const statusNotice = '한국노인인력개발원의 기업 등록 노인 구인정보 범위입니다.';
+
+class OfficialRequestError extends Error {
+  constructor(code, diagnostic) {
+    super(code);
+    this.diagnostic = diagnostic;
+  }
+}
 
 function parseResponse(xml) {
   const parser = new SaxesParser();
@@ -88,15 +95,35 @@ function createOfficialSource({ key, fetcher = fetch, clock = () => new Date(), 
     for (const [name, value] of Object.entries(parameters)) {
       if (value !== undefined && value !== '') url.searchParams.set(name, value);
     }
-    const response = await fetcher(url, {
-      method: 'GET',
-      headers: { Accept: 'application/xml, text/xml' },
-      redirect: 'error',
-      signal,
-    });
-    if (!response.ok) throw new Error('OFFICIAL_HTTP_ERROR');
-    const data = parseResponse(await readText(response));
-    return { ...data, observedAt: clock().toISOString() };
+    const started = monotonic();
+    let stage = 'headers';
+    let httpStatus;
+    try {
+      const response = await fetcher(url, {
+        method: 'GET',
+        headers: { Accept: 'application/xml, text/xml' },
+        redirect: 'error',
+        signal,
+      });
+      httpStatus = response.status;
+      stage = 'status';
+      if (!response.ok) throw new Error('OFFICIAL_HTTP_ERROR');
+      stage = 'body';
+      const xml = await readText(response);
+      stage = 'xml';
+      const data = parseResponse(xml);
+      return { ...data, observedAt: clock().toISOString() };
+    } catch {
+      const code = signal.aborted ? 'OFFICIAL_TIMEOUT' : {
+        headers: 'OFFICIAL_NETWORK_ERROR', status: 'OFFICIAL_HTTP_ERROR',
+        body: 'OFFICIAL_BODY_ERROR', xml: 'OFFICIAL_XML_ERROR',
+      }[stage];
+      throw new OfficialRequestError(code, {
+        code, operation, stage, elapsedMs: Math.round(monotonic() - started),
+        ...(Number.isInteger(httpStatus) && { httpStatus }),
+        ...(parameters.pageNo && { page: parameters.pageNo, pageSize: parameters.numOfRows }),
+      });
+    }
   }
 
   const common = {
@@ -197,4 +224,4 @@ function createOfficialSource({ key, fetcher = fetch, clock = () => new Date(), 
   return lookup;
 }
 
-module.exports = { createOfficialSource, parseResponse };
+module.exports = { createOfficialSource, OfficialRequestError, parseResponse };
