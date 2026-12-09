@@ -85,7 +85,7 @@ test('a slow valid search page returns observed jobs with an explicit continuati
       assert.equal(signal.aborted, false);
       const page = Number(url.searchParams.get('pageNo'));
       pages.push(page);
-      elapsedMs += 10_300;
+      elapsedMs += 20_000;
       const rows = Array.from({ length: page === 1 ? 10 : 1 }, (_, index) => {
         const id = page === 1 ? index : 10;
         return `<item><jobId>JOB_${id}</jobId><recrtTitle>공고</recrtTitle>` +

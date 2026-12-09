@@ -42,6 +42,6 @@ function createServer({file,allowedOrigins=[],officialSource=null}){
  return reply({isError:true,content});}
  }catch {if(!res.headersSent)send(500,rpcError(null,-32603,'Internal error'));else res.end();}
  });
- server.requestTimeout=10000;server.headersTimeout=10000;server.timeout=19500;server.maxHeadersCount=50;return server;
+ server.requestTimeout=10000;server.headersTimeout=10000;server.timeout=32000;server.maxHeadersCount=50;return server;
 }
 module.exports={createServer};
