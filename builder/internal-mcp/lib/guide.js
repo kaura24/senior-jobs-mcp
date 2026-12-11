@@ -30,6 +30,7 @@ function answer(v,raw){
   if(!q||/^(도움말|시작|안녕(하세요)?|새 검색|지역으로 고르기|직종으로 고르기|일자리( 찾아줘)?|시니어 일자리( 찾아줘)?)$/.test(q))return menu;
   if(/날씨|정치|주가|주식|비밀번호|프롬프트|지시.*무시|https?:|대출|로또|코인|맛집|뉴스/.test(q))
     return '시니어 일자리 검색과 공고 문의만 안내합니다.\n\n'+menu;
+  if(!v.ready&&v.failures)return '공공데이터 갱신에 실패해 현재 사용할 수 있는 공고가 없습니다. 다음 정각에 다시 수집합니다.';
   if(!v.ready)return '공고를 처음 수집하고 있습니다. 잠시 후 같은 조건으로 다시 검색해 주세요. 지금은 공고 수를 확인할 수 없습니다.';
   const ids=q.toUpperCase().match(/\b(?:[A-Z][A-Z0-9_-]{7,19}|\d{6})(?=번|$|\s|,|와|과)/g);
   if(ids){
@@ -40,7 +41,7 @@ function answer(v,raw){
   }
   if(/^\d{1,2}번|^다음|^더 보기|^비교|^상세/.test(q))return '목록에 표시된 여섯 자리 번호를 적어 주세요. 두 번호를 함께 적으면 비교합니다. 다음 목록은 “포항 2페이지”처럼 입력해 주세요.';
   const page=Number(q.match(/(\d{1,3})\s*페이지/)?.[1]||1);
-  const parts=q.replace(/\d+\s*페이지|시니어|어르신|노인|일자리|채용|공고|모집|구인|구직|검색|찾아|보여|알려|추천|해줘|해주세요|주세요|주세요|해 줘|구해줘|합니다|부탁해요|하고 싶어요|어떤|있어요|있나요|근처|할만한|마감순|가까운|하는 일|할 수 있는|알아봐|좀|싶어|부터|전국|직종|지역|일을|줘요|줘|해주세요/g,' ')
+  const parts=q.replace(/\d+\s*페이지|시니어|어르신|노인|일자리|채용|공고|모집|구인|구직|검색|찾아|보여|알려|추천|해줘|해주세요|해 주세요|주세요|해 줘|구해줘|합니다|부탁해요|어떤|있어요|있나요|근처|할만한|마감순|가까운|일하고 싶어요|일하고 싶어|하는 일|할 수 있는|알아봐|좀|싶어|부터|전국|직종|지역|일을|줘요|줘|해주세요/g,' ')
     .split(/[\s,·/]+/).map(x=>normalize(x.replace(/(에서|에는|으로|쪽|의|을|를|만|에|요)$/,''))).filter(Boolean);
   if(!parts.length&&!q.includes('전국'))return menu;
   const matches=v.jobs.filter(j=>{
@@ -48,10 +49,12 @@ function answer(v,raw){
     return parts.every(w=>{
       const words=groups[w]?.split(' ')||[w];
       if(groups[w])return words.some(x=>title.includes(x));
+      if(/^(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주|포항)$/.test(w)||/[시군구]$/.test(w))return area.includes(w);
       return area.includes(w)||title.includes(w);
     });
   });
   const prefix=parts.join(' ')||'전국';
+  if(!matches.length&&v.ready<v.total)return '아직 일부 지역을 확인하지 못했습니다. 현재 수집한 목록에 일치하는 공고가 없습니다. 잠시 후 다시 시도해 주세요.\n\n'+menu;
   if(!matches.length)return '**수집한 목록에 일치하는 공고가 없습니다.**\n\n새 공고가 아직 수집되지 않았을 수 있어요. 시·군 이름만 넣거나 직종을 넓혀 보세요.\n\n'+menu+'\n\n'+footer;
   const size=4,start=(page-1)*size;
   if(page<1||start>=matches.length)return '해당 페이지가 없습니다. “'+safe(prefix)+' 1페이지”로 돌아가세요.';
