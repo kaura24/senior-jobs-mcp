@@ -1,1 +1,1 @@
-{"name":"senior-jobs-local-fixture-mcp","version":"0.1.0","private":true,"engines":{"node":">=22"},"scripts":{"test":"node --test test/*.test.js","refresh":"node refresh-cli.js","start":"node server.js","schedule":"node scheduler-cli.js"},"dependencies":{"saxes":"6.0.0"}}
+{"name":"senior-jobs-local-fixture-mcp","version":"0.1.0","private":true,"engines":{"node":">=22"},"scripts":{"test":"node --test test/*.test.js","refresh":"node refresh-cli.js","start":"node server.js","schedule":"node scheduler-cli.js"},"dependencies":{"croner":"9.1.0","parse5":"7.3.0","saxes":"6.0.0"}}

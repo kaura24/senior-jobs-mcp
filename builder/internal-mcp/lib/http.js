@@ -11,6 +11,10 @@ function createServer({file,allowedOrigins=[],officialSource=null}){
  const availableTools=officialSource?tools.map(tool=>({...tool,
   description:'Read-only Korean public jobs API for company-registered senior job postings. Search dates/status and exact job IDs. Use nextOffset as returned. Missing official posting URLs, hours or salary must be disclosed. Never infer details from text.',
  })):tools;
+ if(officialSource?.guideTool){
+   for (const tool of availableTools) tool.description='Read-only cached partial Korean senior job listings. Not a live search. Do not infer missing fields.';
+   availableTools.push(officialSource.guideTool);
+ }
  const server=http.createServer(async(req,res)=>{
  const send=(status,data)=>{res.writeHead(status,{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...(data===undefined?{}:{'Content-Type':'application/json'})});res.end(data===undefined?undefined:JSON.stringify(data));};
  try {
@@ -29,13 +33,13 @@ function createServer({file,allowedOrigins=[],officialSource=null}){
  const reply=result=>send(200,{jsonrpc:'2.0',id,result});
  if(m.method==='initialize'){
  if(Object.keys(p).some(k=>!['protocolVersion','capabilities','clientInfo'].includes(k))||typeof p.protocolVersion!=='string'||!object(p.capabilities)||!object(p.clientInfo)||typeof p.clientInfo.name!=='string'||typeof p.clientInfo.version!=='string')return invalid();
- return reply({protocolVersion:VERSION,capabilities:{tools:{listChanged:false}},serverInfo:{name:officialSource?'senior-jobs-official':'senior-jobs-local-fixture',version:'0.1.0'},instructions:officialSource?'Read-only official company job API. No snapshot or inferred posting links.':'Fixture only. No official adapter, live verification or platform persistence.'});}
+ return reply({protocolVersion:VERSION,capabilities:{tools:{listChanged:false}},serverInfo:{name:officialSource?'senior-jobs-official':'senior-jobs-local-fixture',version:officialSource?.guideTool?'0.2.0':'0.1.0'},instructions:officialSource?.guideTool?'Hourly partial index. Use guide_jobs for Korean answers. No live status.':officialSource?'Read-only official company job API. No snapshot or inferred posting links.':'Fixture only. No official adapter, live verification or platform persistence.'});}
  if(m.method==='ping'||m.method==='tools/list'){if(Object.keys(p).length)return invalid();return reply(m.method==='ping'?{}:{tools:availableTools});}
  if(m.method!=='tools/call')return send(200,rpcError(id,-32601,'Method not found'));
  if(Object.keys(p).some(k=>!['name','arguments'].includes(k)))return invalid();
- const tool=tools.find(t=>t.name===p.name);if(!tool)return invalid();const args=p.arguments??{};
+ const tool=availableTools.find(t=>t.name===p.name);if(!tool)return invalid();const args=p.arguments??{};
  try{validateArgs(tool,args);}catch{return invalid();}
- try{const data=officialSource?await officialSource(p.name,args):await reader.read().then(({snapshot,state})=>service(p.name,args,snapshot,state));return reply({content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data,isError:false});}
+ try{const data=officialSource?await officialSource(p.name,args):await reader.read().then(({snapshot,state})=>service(p.name,args,snapshot,state));return reply({content:[{type:'text',text:data.answer??JSON.stringify(data)}],structuredContent:data,isError:false});}
  catch(error){
  const content=[{type:'text',text:officialSource?'OFFICIAL_SOURCE_UNAVAILABLE':'SNAPSHOT_UNAVAILABLE'}];
  if(OfficialRequestError&&error instanceof OfficialRequestError) content.push({type:'text',text:JSON.stringify(error.diagnostic)});

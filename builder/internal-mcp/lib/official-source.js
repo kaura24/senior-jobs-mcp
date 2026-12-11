@@ -86,7 +86,7 @@ function accepting(row, today) {
   return start && end && start <= today && today <= end && row.deadline === '접수중';
 }
 
-function createOfficialSource({ key, fetcher = fetch, clock = () => new Date(), monotonic = () => performance.now() }) {
+function createOfficialSource({ key, fetcher = fetch, clock = () => new Date(), monotonic = () => performance.now(), maxPages = 4 }) {
   if (!key?.trim()) throw new Error('OFFICIAL_API_KEY_REQUIRED');
 
   async function get(operation, parameters, signal) {
@@ -165,7 +165,7 @@ function createOfficialSource({ key, fetcher = fetch, clock = () => new Date(), 
     let observedAt;
     let stoppedForTime = false;
     const today = new Date(clock().getTime() + 9 * 3600_000).toISOString().slice(0, 10);
-    for (let page = 0; page < 4 && jobs.length < limit; page++) {
+    for (let page = 0; page < maxPages && jobs.length < limit; page++) {
       const pageNo = Math.floor(cursor / pageSize) + 1;
       if (pageNo > 9999) throw new Error('OFFICIAL_OFFSET_OUT_OF_RANGE');
       const firstIndex = cursor % pageSize;
