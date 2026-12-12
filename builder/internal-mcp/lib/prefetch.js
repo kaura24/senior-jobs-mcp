@@ -1,7 +1,7 @@
 'use strict';
 const { Cron } = require('croner');
 const { readWork } = require('./work24');
-const { answer, regions, normalize } = require('./guide');
+const { answer, regions, normalize, matchRegion } = require('./guide');
 const HOUR=3600000;
 const schedules=['포항','서울','부산','경기','강남구','대구','인천','광주','대전','울산','세종','강원','충북','충남','전북','전남','경북','경남','제주'];
 const kstDay=t=>new Date(t+9*HOUR).toISOString().slice(0,10);
@@ -14,10 +14,10 @@ async function mapTwo(items,fn) {
   async function worker(){while(i<items.length) await fn(items[i++]);}
   await Promise.all([worker(),worker()]);
 }
-function createCache({source,work=readWork,clock=Date.now,areas=schedules,log=console.log}) {
+function createCache({source,national,work=readWork,clock=Date.now,areas=schedules,log=console.log}) {
   const pages=new Map(),details=new Map(),pending=new Map();
   let running,job,cycle=0,failures=0;
-  function view(){
+  function view(includeNational=true){
     const now=clock(),day=kstDay(now),index=new Map();
     let ready=0;
     for(const [key,p] of pages){
@@ -32,8 +32,10 @@ function createCache({source,work=readWork,clock=Date.now,areas=schedules,log=co
         index.set(j.id,{...j,liveNowVerified:false,at:p.at,observedAt:new Date(p.at).toISOString(),detail:extra});
       }
     }
+    const nationalView=includeNational&&national?.view();
+    if(nationalView)for(const job of nationalView.jobs)index.set(job.id,job);
     const jobs=[...index.values()].filter(j=>!j.missing).sort((a,b)=>a.applicationEnd.localeCompare(b.applicationEnd)||a.id.localeCompare(b.id));
-    return {ready,total:areas.length,failures,jobs,now};
+    return {ready,total:areas.length,failures,jobs,now,national:nationalView?.status};
   }
   async function enrich(id) {
     if(pending.has(id))return pending.get(id);
@@ -69,7 +71,7 @@ function createCache({source,work=readWork,clock=Date.now,areas=schedules,log=co
     const more=areas.map((_,i)=>areas[(i+cycle*6)%areas.length])
       .filter(region=>pages.get(region+':0')?.next===10).slice(0,6);
     await mapTwo(more.map(region=>({region,offset:10})),load);
-    const current=view().jobs;
+    const current=view(false).jobs;
     const ids=new Set(current.map(j=>j.id));
     for(const [id,d] of details)if(!ids.has(id)||clock()-d.at>=6*HOUR)details.delete(id);
     const priority=j=>details.get(j.id)?.at??(j.region?.includes('포항')?0:1);
@@ -88,20 +90,21 @@ function createCache({source,work=readWork,clock=Date.now,areas=schedules,log=co
     if(job)return;
     const tick=()=>refresh().catch(()=>log('JOBS_REFRESH_FAILED'));
     job=new Cron('0 * * * *',{timezone:'Asia/Seoul',protect:true},tick);
+    national?.start();
     void tick();
   }
-  function stop(){job?.stop();job=null;}
+  function stop(){national?.stop();job?.stop();job=null;}
   async function lookup(name,args){
     const v=view();
     if(name==='guide_jobs')return {answer:answer(v,args.query)};
     if(name==='get_job_details'){
       const j=v.jobs.find(x=>x.id===args.id);
       if(args.requireLiveStatus) throw Error('LIVE_STATUS_UNAVAILABLE');
-      return j?.detail || {id:args.id,found:false,reason:'not_in_current_cache',liveNowVerified:false};
+      return j?.detail || (j?.source?{found:true,job:j,detailStatus:'not_yet_collected',liveNowVerified:false}:null) || {id:args.id,found:false,reason:'not_in_current_cache',liveNowVerified:false};
     }
     const r=args.anyRegion?'':normalize(args.region||''),k=args.anyWork?'':normalize(args.keyword||'');
-    const filtered=v.jobs.filter(j=>normalize(j.region||'').includes(r)&&normalize(j.title+' '+(j.organization||'')).includes(k));
-    const base={fixtureOnly:false,sourceScope:'한국노인인력개발원 기업 등록 공고 일부',searchIncomplete:true,
+    const filtered=v.jobs.filter(j=>matchRegion(j.region,r)&&normalize(j.title+' '+(j.category||'')+' '+(j.organization||'')).includes(k));
+    const base={fixtureOnly:false,sourceScope:v.national?.verified?'노인일자리여기 전국 모집공고 및 기업 등록 공고 일부':'한국노인인력개발원 기업 등록 공고 일부',national:v.national,searchIncomplete:true,
       searchNotice:'사전 수집된 일부 공고입니다. 지원 전에 기관에 모집 여부를 확인하세요.',ready:v.ready,total:v.total};
     if(name==='describe_search_options')return {...base,regions:regions(filtered),sampleCount:filtered.length};
     if(args.employmentCode)return {...base,jobs:[],searchNotice:'고용형태 코드는 저장 자료에서 확인할 수 없습니다.'};

@@ -11,7 +11,8 @@ if (require.main === module) {
       const { createOfficialSource } = require('./lib/official-source');
       const { createCache } = require('./lib/prefetch');
       const source = createOfficialSource({ key: process.env.SENIOR_JOBS_API_KEY, maxPages: 1 });
-      cache = createCache({source});
+      const { createNational } = require('./lib/national');
+      cache = createCache({source,national:createNational()});
       options = { officialSource: cache.lookup };
     } else if (mode === 'fixture') {
       options = { file: process.env.SNAPSHOT_PATH || path.join(__dirname, 'state/snapshot.json') };
