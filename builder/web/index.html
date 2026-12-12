@@ -1,0 +1,104 @@
+<!doctype html><html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>시니어 일자리 길잡이</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f1;color:#142f2a;font:18px/1.6 system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}main,header{width:min(1020px,94%);margin:auto}header, .row,.actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}header{padding:20px 0;justify-content:space-between}header strong{font-size:21px}header strong:before{content:"";display:inline-block;background:#09614f;width:17px;height:17px;border-radius:6px 6px 6px 0;margin-right:8px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(28px,4vw,39px);letter-spacing:-.045em;line-height:1.35;margin:6px 0 16px}h2{font-size:22px}h3{font-size:21px;line-height:1.45}small,.muted{font-size:16px;color:#50625c}button,select,input,a{font:inherit;min-height:50px;max-width:100%;border-radius:12px;padding:8px 15px;color:#123b33;border:1px solid #b2c2ba;background:white}button,a{font-weight:650;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}button:hover,a:hover{background:#e4f3ea}button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:4px solid #eda642;outline-offset:2px}.primary,[aria-pressed=true]{background:#075b4c;color:white;border-color:#075b4c}.primary:hover,[aria-pressed=true]:hover{background:#134538}input{flex:1;min-width:120px}section,article{background:white;border:1px solid #d8dfd8;border-radius:20px;padding:23px}section{margin:0 0 15px}label{font-weight:700;margin-right:4px}.filter{margin:12px 0}.filter button{font-size:17px;min-height:46px;padding:7px 14px}.filter select{flex:1}.search{margin-top:17px;padding-top:17px;border-top:1px solid #d8dfd8}
+#cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:10px 0}article{display:flex;flex-direction:column;gap:7px}article p{white-space:pre-line}.actions{margin-top:auto;padding-top:10px}.actions a,.actions button{font-size:17px;padding:7px 12px}#tools{position:sticky;bottom:4px;background:#f5f6f1;padding:9px 0}#status{font-weight:700;white-space:pre-line}#notice{margin-bottom:10px}#out{scroll-margin:12px}#foot{margin:14px 0 35px}.tag{color:#075b4c;font-size:16px;font-weight:700}.hero{margin:6px 0 20px}.row>[hidden],[hidden]{display:none!important}#mic{gap:6px}svg{width:21px;height:21px}#tip{margin:7px 0 0}.mark{font-variant-numeric:tabular-nums;font-size:16px;font-weight:600;color:#50625c}
+@media(max-width:700px){body{font-size:17px}header strong{font-size:18px}header{padding:12px 0}header button{font-size:16px;padding:8px}section,article{padding:15px;border-radius:16px}.row,.actions{gap:7px}#cards{grid-template-columns:1fr}.search input{flex:1 0 100%;width:100%}.search button{flex:auto}.filter label{width:100%}.filter select{width:100%}.filter button{padding:7px 11px}.hero{margin-bottom:11px}#tools{position:static}#tools button{flex:auto}h1{margin-bottom:9px}}
+</style></head><body>
+<header><strong>시니어 일자리 길잡이</strong><button id="voice" aria-pressed="false">읽어주기 꺼짐</button></header>
+<main><div class="hero"><h1>어디에서 일하고 싶으세요?</h1><p id="notice" class="muted">기업 등록 공고 일부를 매시간 수집합니다. 모집 여부는 지원 전에 확인하세요.</p></div>
+<section><div class="row filter"><label for="area">지역</label><select id="area"></select><button id="reset">처음부터</button></div>
+<div class="row filter" id="jobs" role="group" aria-label="직종 선택"><b>직종</b></div>
+<form id="form" class="row search"><input id="query" aria-label="지역 또는 직종" maxlength="200" placeholder="예) 포항 북구 운전"><button type="button" id="mic" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg><span>말하기</span></button><button class="primary">일자리 찾기</button></form>
+<p class="muted" id="tip">지역과 직종을 고르거나 원하는 조건을 직접 적어 주세요.</p></section>
+<div id="out" tabindex="-1"><div id="status" role="status"></div><div id="cards"></div><div id="tools" class="row"></div><p id="foot" class="muted"></p></div>
+</main><script>
+const sample=null;
+const recent=new Map();
+const $=id=>document.getElementById(id);
+const el=(tag,text,cl)=>{const e=document.createElement(tag);e.textContent=text;if(cl)e.className=cl;return e};
+const button=(name,fn,cl)=>{const b=el('button',name,cl);b.type='button';b.onclick=fn;return b};
+const places=sample?sample.places:'전국 포항 서울 서울_강남구 경기 부산 인천 대구 광주 대전 울산 세종 강원 충북 충남 전북 전남 경북 경남 제주'.split(' ').map(x=>x.replace('_',' '));
+for(const place of places)$('area').add(new Option(place,place));
+let job='전체',speak=false,selected=[],request=0,recognition,voiceText='',back='',controller;
+if(sample)$('notice').textContent=sample.notice;
+const speech=window.speechSynthesis&&window.SpeechSynthesisUtterance?window.speechSynthesis:null;
+function read(text){if(!speech||!speak)return;speech.cancel();const u=new SpeechSynthesisUtterance(text.replace(/https?:\S+/g,'').replace(/[*#]/g,'').slice(0,550));u.lang='ko-KR';u.rate=.88;speech.speak(u)}
+$('voice').onclick=()=>{if(!speech){$('tip').textContent='이 브라우저는 음성 읽기를 지원하지 않습니다.';return} speak=!speak;$('voice').setAttribute('aria-pressed',speak);$('voice').textContent='읽어주기 '+(speak?'켜짐':'꺼짐');if(!speak)speech.cancel();else read(voiceText||'원하는 지역과 직종을 고르세요.')};
+const groups=['전체','돌봄','청소','경비','운전','주방','사무','서비스','생산'];
+function conditions(){return $('area').value+(job==='전체'?'':' '+job)}
+function choose(g){job=g;for(const b of $('jobs').querySelectorAll('button'))b.setAttribute('aria-pressed',b.textContent===job);$('query').value=conditions();$('tip').textContent=conditions()+' 조건으로 일자리 찾기를 누르세요.'}
+for(const g of groups){const b=button(g,()=>choose(g));b.setAttribute('aria-pressed',g===job);$('jobs').append(b)}
+$('area').onchange=()=>choose(job);
+function clear(){for(const id of ['cards','tools','foot','status'])$(id).replaceChildren()}
+$('reset').onclick=()=>{request++;controller?.abort();recognition?.abort();recent.clear();speech?.cancel();$('area').selectedIndex=0;choose('전체');$('query').value='';selected=[];back=voiceText='';clear();$('tip').textContent='지역과 직종을 고르거나 원하는 조건을 직접 적어 주세요.';$('query').focus()};
+$('mic').onclick=()=>{
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){$('tip').textContent='음성 입력을 지원하지 않습니다. 키보드의 마이크를 사용하거나 직접 적어 주세요.';return}
+ if(recognition){recognition.stop();return}
+ speech?.cancel();const r=recognition=new SR();r.lang='ko-KR';r.interimResults=false;
+ r.onresult=e=>{$('query').value=e.results[0][0].transcript;$('tip').textContent='인식한 내용을 확인하고 일자리 찾기를 누르세요.'};
+ r.onend=()=>{recognition=null;$('mic').setAttribute('aria-pressed','false');$('mic').querySelector('span').textContent='말하기'};
+ r.onerror=()=>{$('tip').textContent='음성을 받지 못했습니다. 마이크 권한을 확인하거나 직접 적어 주세요.'};
+ try{r.start();$('mic').setAttribute('aria-pressed','true');$('mic').querySelector('span').textContent='듣기 중지'}catch{r.onend();r.onerror()}
+};
+const plain=s=>s.replaceAll('**','').replaceAll('~~',' ~ ').trim().replace(/([0-9,]+원) ([0-9,]+원 이하)/g,'$1 ~ $2');
+function render(answer,q){
+ clear();selected=[];voiceText='';
+ const parts=answer.trim().split(/\n\s*\n/).map(x=>x.trim()).filter(Boolean);
+ const head=plain(parts.shift()||'');$('status').textContent=head;voiceText=head;
+ let next,compare;
+ for(const block of parts){
+  if(block==='---'||/^(두 공고 비교|상세 보기) →/.test(block))continue;
+  if(block.startsWith('다음 목록 →')){next=plain(block.split('→')[1]);continue}
+  if(block.startsWith('한국노인인력개발원')){$('foot').textContent=block;continue}
+  const rows=block.split('\n').map(plain);
+  const box=el('article','');const actions=el('div','','actions');
+  if(!rows.some(x=>x.startsWith('접수 '))){box.append(el('p',plain(block)));$('cards').append(box);continue}
+  const title=rows.shift();box.append(el('span','공고 '+($('cards').children.length+1),'tag'),el('h3',title));
+  voiceText+='. '+title+'. '+rows.slice(0,2).join('. ');
+  for(const row of rows){
+   const code=row.match(/· 상세 (\d{6})$/),url=row.match(/\]\((https:\/\/www\.work24\.go\.kr\/wk\/a\/b\/1500\/empDetailAuthView\.do\?infoTypeCd=VALIDATION&infoTypeGroup=tb_workinfoworknet&wantedAuthNo=K[A-Z0-9]{15})\)/);
+   const phone=row.match(/^문의 ([\d()+ .-]{8,30})$/);
+   if(code){
+    const id=code[1];
+    actions.append(button('상세 보기',()=>{back=q;search(id,true)},'primary'));
+    const pick=button('비교 선택',()=>{if(selected.includes(id))selected=selected.filter(x=>x!==id);else if(selected.length<2)selected.push(id);else{$('status').textContent='이미 두 공고를 골랐습니다. 선택을 해제한 뒤 다시 골라 주세요.';return}
+      pick.setAttribute('aria-pressed',selected.includes(id));pick.textContent=selected.includes(id)?'선택 해제':'비교 선택';compare.hidden=!selected.length;compare.textContent=selected.length===2?'두 공고 비교하기':'하나 더 골라 주세요';compare.disabled=selected.length!==2});
+    pick.setAttribute('aria-pressed','false');actions.append(pick);
+   }
+   if(url){const a=el('a',row.includes('미확인')?'고용24 조회':'원문 보기');a.href=url[1];a.target='_blank';a.rel='noopener noreferrer';actions.append(a);if(row.includes('미확인'))box.append(el('small','고용24 연결 미확인'));continue}
+   if(phone){const a=el('a','전화 '+phone[1],'primary');a.href='tel:'+phone[1].replace(/[^\d+]/g,'');actions.prepend(a);voiceText+='. 문의 전화 '+phone[1].split('').join(' ');continue}
+   if(/급여|근무지/.test(row))voiceText+='. '+row;
+   if(row.startsWith('급여 ')&&row.includes('/')){const [pay,work]=row.split('/');box.append(el('p',pay.trim()),el('p',work.trim()));continue}
+   box.append(el(row.startsWith('수집')?'small':'p',row));
+  }
+  box.append(actions);$('cards').append(box);
+ }
+ compare=button('두 공고 비교하기',()=>{back=q;search(selected.join(' '),true)},'primary');compare.hidden=true;$('tools').append(compare);
+ if(next)$('tools').append(button('다음 공고',()=>search(next)));
+ if(back)$('tools').append(button('목록으로',()=>search(back)));
+ if(/수집하고|실패|못했|없습니다/.test(head))$('tools').append(button('다시 시도',()=>search(q,!!back)));
+ read(voiceText);$('out').focus({preventScroll:true});$('out').scrollIntoView({block:'nearest'});
+}
+async function search(query,detail=false){
+ const q=query.trim()||conditions(),seq=++request;controller?.abort();controller=new AbortController();
+ if(!detail)back='';voiceText='';speech?.cancel();clear();$('status').textContent='공고를 찾고 있습니다…';
+ try{
+  let answer;
+  const hit=recent.get(q), now=Date.now();
+  const allowed=hit&&now>=hit.time&&now-hit.time<60000&&Math.floor(now/3600000)===Math.floor(hit.time/3600000);
+  if(sample){answer=sample.lookup(q)}
+  else if(allowed){answer=hit.answer}
+  else{const r=await fetch('/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:q}),signal:controller.signal});if(!r.ok)throw Error();answer=(await r.json()).answer;
+   if(answer&&answer.includes('수집 ')&&!answer.includes('수집하고')&&!answer.includes('실패')){
+     recent.set(q,{time:now,answer});if(recent.size>24)recent.delete(recent.keys().next().value)
+   }
+  }
+  if(seq!==request)return;
+  if(typeof answer!=='string'||!answer.trim())throw Error();render(answer,q);
+ }catch{if(seq!==request)return;clear();$('status').textContent='연결하지 못했습니다. 검색 조건은 그대로 남아 있습니다.';$('tools').append(button('다시 시도',()=>search(q,detail),'primary'));if(back)$('tools').append(button('목록으로',()=>search(back)))}
+}
+$('form').onsubmit=e=>{e.preventDefault();search($('query').value)};
+</script></body></html>

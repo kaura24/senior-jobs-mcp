@@ -1,3 +1,7 @@
+# Builder v0.2.1 · 시니어 일자리 길잡이
+
+현재 공식 모드는 매시 정각과 시작할 때에만 목록과 상세를 미리 수집하며, MCP 검색에는 외부 요청이 없습니다. 정각 갱신과 6시간 만료, 고용24 원문 대조, 데이터 범위, 사용법은 [웹 및 운영 안내](../web/README.md)를 참조하세요. 아래의 실시간 호출 및 고정 응답 설명은 구 버전의 기록입니다.
+
 # Builder MCP review candidate
 
 The container defaults to `MODE=official`. Supply the decoded public data portal key as the Builder server secret `SENIOR_JOBS_API_KEY`. Official mode uses bounded read-only HTTPS requests to the Korean public data portal with redirects disabled. It does not use a container snapshot, cache or local scheduler. A fresh MCP connection can query the source independently. The earlier fixture mode and its local commands remain available with `MODE=fixture`.
@@ -75,3 +79,4 @@ Image runs as UID/GID 1000:1000, no npm install. Supply a mounted `/state` direc
 ## Tests and limits of evidence
 
 `node:test` covers fixture refresh/restart read, idempotence and mtime, changed-only writes, malformed/partial/conflicting IDs preserving bytes, corrupt snapshot handling, checksums, writer lock, fail-closed production mode, isolated fake-secret non-leakage, detail evidence, actual loopback HTTP MCP/error handling, query no-write bytes/mtime/directory checks, periodic refresh/no-overlap/stop. Only loopback test requests; no live official calls. These are local contract tests, not proof of approved official access, production compatibility, power-loss durability, platform integration or total cost.
+
