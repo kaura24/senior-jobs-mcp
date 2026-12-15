@@ -7,10 +7,10 @@ const { executeChunk } = require('../refresh/task');
 const { isRefreshPaused, pausedResult } = require('../lib/refresh-policy');
 const { kstDay } = require('../lib/jobs');
 
-test('production enables scheduled maintenance at 06:00 KST', () => {
+test('production enables scheduled maintenance at 01:00 KST', () => {
   const config = require('../vercel.json');
   assert.equal(isRefreshPaused(), false);
-  assert.deepEqual(config.crons, [{ path: '/api/refresh', schedule: '0 21 * * *' }]);
+  assert.deepEqual(config.crons, [{ path: '/api/refresh', schedule: '0 16 * * *' }]);
   assert.equal(config.functions['api/refresh-worker.js'].experimentalTriggers[0].topic, 'senior-jobs-refresh');
 });
 

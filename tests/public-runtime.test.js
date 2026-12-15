@@ -147,6 +147,7 @@ test('MCP fails explicitly on D1 errors and never serves bundled or prior cached
   const { store } = setup(t);
   await drain(store, source([[raw('1')]]));
   assert.equal((await search(store)).structuredContent.totalMatches, 1);
+  store.readRevision = async () => { throw new Error('private fixture detail'); };
   store.readCurrent = async () => { throw new Error('private fixture detail'); };
   const result = await search(store);
   assert.equal(result.isError, true); assert.equal(result.structuredContent.dataReturned, false);

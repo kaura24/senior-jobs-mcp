@@ -22,10 +22,10 @@ export function operation(body) {
   if (!body || Object.keys(body).sort().join(',') !== 'operation,parameters'
     || !Object.hasOwn(queries.operations, body.operation) || !Array.isArray(body.parameters)) invalid();
   const p = body.parameters;
-  if (body.operation === 'readDocument') {
+  if (body.operation === 'readDocument' || body.operation === 'readControlDocument' || body.operation === 'readRevision') {
     if (p.length !== 1 || !nameValid(p[0])) invalid();
-    return { sql: p[0] === 'control' ? `SELECT revision,payload,NULL AS jobs_json,NULL AS details_json
-      FROM storage_documents WHERE name=?` : queries.readSql, parameters: p };
+    if (body.operation === 'readRevision') return { sql: queries.revisionSql, parameters: p };
+    return { sql: p[0] === 'control' ? queries.readControlSql : queries.readSql, parameters: p };
   }
   if (body.operation === 'writeDocument') {
     if (p.length !== 9 || !nameValid(p[0]) || !uuid(p[1]) || !(p[5] === null || uuid(p[5]))
